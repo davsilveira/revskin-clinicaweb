@@ -148,7 +148,7 @@ class ManualContent
                     ],
                     'bullets' => [
                         'Clique no nome (ou na linha) de um paciente para abrir a última receita dele; se ainda não houver nenhuma, o sistema leva à lista de receitas desse paciente. Com perfil Secretária, o clique abre o cadastro para edição.',
-                        'Para editar os dados, use o atalho Editar (ícone de lápis) na linha; o atalho Ver receitas leva à lista de receitas daquele paciente.',
+                        'Para ver ou alterar os dados do paciente, use o atalho Cadastro (ícone de lápis) na linha; o atalho Ver receitas leva à lista de receitas daquele paciente.',
                         'Para incluir um novo cadastro, use {{icon:plus}} Novo Paciente no topo da página.',
                         'Em telas menores, use {{icon:menu}} (três linhas) no canto superior para abrir ou fechar a barra lateral.',
                         'No desktop, use {{icon:sidebarCollapse}} na parte inferior do menu para recolher ou expandir a sidebar.',
@@ -276,11 +276,11 @@ class ManualContent
                     'level' => 2,
                     'title' => 'Listagem',
                     'paragraphs' => [
-                        'A lista de receitas mostra os registros aos quais você tem acesso. Use filtros e ordenação para encontrar uma receita específica.',
-                        'No topo da tela há dois caminhos para criar: {{icon:assistente}} Assistente de Receita, que guia a prescrição por perguntas, e Receita sem Assistente, que abre um formulário em branco. Use a segunda opção quando quiser receitar um ou poucos produtos rapidamente, montando a lista com Adicionar Produto — sem passar pelo assistente.',
+                        'As receitas ficam dentro do paciente: em Pacientes, clique no paciente para abrir a última receita dele, ou use Ver receitas para ver todas. O médico não tem mais o item Receitas no menu; o administrador mantém a lista geral.',
+                        'Na tela do paciente (e no topo de cada receita dele) há dois caminhos para criar: {{icon:assistente}} Assistente de Receita, que guia a prescrição por perguntas, e Receita sem Assistente, que abre um formulário em branco já com o paciente. Use a segunda opção quando quiser receitar um ou poucos produtos rapidamente, montando a lista com Adicionar Produto — sem passar pelo assistente.',
                     ],
                     'bullets' => [
-                        'Abra uma receita para ver o detalhamento. O PDF {{icon:download}} só fica disponível depois que a receita foi finalizada (veja a seção PDF e impressão).',
+                        'Na lista, o olho abre a receita (Visualizar Receita) e o ícone PDF baixa o documento (Imprimir PDF). Passe o mouse sobre os ícones para ver o nome. O PDF só fica disponível depois que a receita foi finalizada (veja a seção PDF e impressão).',
                     ],
                     'images' => [
                         ['src' => '/img/manual/receitas-lista.png', 'alt' => 'Listagem de receitas', 'caption' => 'No topo, os botões Assistente de Receita e Receita sem Assistente.'],
@@ -292,11 +292,12 @@ class ManualContent
                     'title' => 'Criar e editar',
                     'paragraphs' => [
                         'Para criar uma nova receita, escolha o paciente e monte a lista de itens: selecione os produtos, preencha anotações opcionais em cada linha e altere a quantidade quando necessário.',
-                        'Para remover um produto da lista, use o ícone de lixeira {{icon:trash}} na linha. Para manter o item no rascunho mas excluí-lo da receita final (PDF/impressão), desmarque a caixa de seleção {{icon:checkbox}} ao lado do produto.',
+                        'Para remover um produto da lista, use o ícone de lixeira {{icon:trash}} na linha. Para manter o item no rascunho mas excluí-lo da receita final (PDF/impressão), desmarque a caixa de seleção {{icon:checkbox}} ao lado do produto. A caixa cinza no cabeçalho de cada grupo (primeiro grupo e Complementares) marca ou desmarca todos os produtos daquele grupo de uma vez.',
                         'Há também campos de anotações gerais (uso interno e texto destinado ao paciente) além dos itens da receita.',
                     ],
                     'bullets' => [
                         'Com paciente e médico já definidos no formulário, o rascunho é salvo automaticamente enquanto você edita.',
+                        'Se você sair de uma receita nova ou alterada sem finalizar, o sistema pergunta o que fazer: Continuar Editando, Finalizar Receita, Salvar e Sair Sem Finalizar (a receita fica em aberto e pode ser terminada outro dia) ou Excluir Receita (exclui a receita permanentemente — útil se ela foi aberta no paciente incorreto). Só abrir e olhar uma receita não gera aviso.',
                         'Na edição de uma receita existente, use Duplicar receita para criar uma nova com os mesmos produtos.',
                     ],
                     'images' => [

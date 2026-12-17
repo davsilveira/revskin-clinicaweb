@@ -166,6 +166,26 @@ const mensagemSessaoExpirada =
  */
 const linhaTemProduto = (item) => item.produto_id !== '' && item.produto_id != null;
 
+/** Caixa "marcar/desmarcar todos" no cabeçalho de cada grupo; cinza mais escuro que as das linhas. */
+function CaixaGrupo({ estado, disabled, onChange }) {
+    const ref = useRef(null);
+    useEffect(() => {
+        if (ref.current) ref.current.indeterminate = estado.algumas;
+    }, [estado.algumas]);
+    return (
+        <input
+            ref={ref}
+            type="checkbox"
+            checked={estado.todas}
+            onChange={() => onChange(!estado.todas)}
+            disabled={disabled || estado.vazio}
+            title={estado.todas ? 'Desmarcar todos' : 'Marcar todos'}
+            aria-label={estado.todas ? 'Desmarcar todos do grupo' : 'Marcar todos do grupo'}
+            className="w-4 h-4 rounded border-2 border-gray-600 accent-gray-600 cursor-pointer disabled:cursor-default disabled:opacity-60"
+        />
+    );
+}
+
 export default function ReceitaFormPage(props) {
     return <ReceitaFormInner key={props.receita?.id ?? 'new'} {...props} />;
 }
@@ -200,6 +220,17 @@ function ReceitaFormInner({
     const annotationsReadOnly = isReadOnly && !annotationsEditable;
     const [currentReceitaId, setCurrentReceitaId] = useState(receita?.id || null);
     const isFirstRender = useRef(true);
+    /**
+     * Receita que nasceu nesta visita (criada aqui, pelo Assistente `?nova=1` ou duplicada
+     * `?duplicada=1`). Junto com `alterouNestaVisita`, decide se sair sem finalizar pergunta algo:
+     * só abrir e olhar uma receita em aberto não incomoda ninguém.
+     */
+    const [novaNestaVisita] = useState(() => {
+        if (!receita) return true;
+        const params = new URLSearchParams(window.location.search);
+        return params.get('nova') === '1' || params.get('duplicada') === '1';
+    });
+    const [alterouNestaVisita, setAlterouNestaVisita] = useState(false);
     const suppressAutosaveOnceRef = useRef(false);
     const [showFinalizarModal, setShowFinalizarModal] = useState(false);
     const [showDuplicarModal, setShowDuplicarModal] = useState(false);
@@ -464,13 +495,31 @@ function ReceitaFormInner({
     const skipWorkflowExitGuardOnceRef = useRef(false);
     /** Saída intencional (cancelar / cancelar-e-duplicar): não bloquear Inertia nem beforeunload. */
     const allowLeaveWithoutGuardsRef = useRef(false);
-    const [workflowExitKind, setWorkflowExitKind] = useState(null);
+    /** Modal «Você ainda não Finalizou a receita» (4 botões). */
+    const [showSairSemFinalizarModal, setShowSairSemFinalizarModal] = useState(false);
+    /** Confirmação dentro da própria modal: null | 'finalizar' | 'excluir'. */
+    const [confirmandoSaida, setConfirmandoSaida] = useState(null);
+    const [sairSemFinalizarProcessando, setSairSemFinalizarProcessando] = useState(null);
+    /** "Finalizar Receita" pela modal de saída: depois de finalizar, segue para este destino. */
+    const sairAposFinalizarRef = useRef(null);
 
-    /** Fechar aba: alerta igual à lógica de saída (finalizar / renovação em só leitura). */
-    const needsWorkflowUnloadGuard =
-        !!isEditing &&
-        data.status !== 'cancelada' &&
-        (data.status === 'aberta' || (data.status === 'finalizada' && isMedico && viewMode));
+    /**
+     * Receita em aberto que foi criada ou mexida nesta visita: sair sem finalizar pergunta o que
+     * fazer. Só abrir e olhar não pergunta nada.
+     */
+    const receitaIdAtual = currentReceitaId || receita?.id || null;
+    const precisaPerguntarAoSair =
+        !!receitaIdAtual &&
+        !isCallcenter &&
+        (data.status ?? receita?.status) === 'aberta' &&
+        (novaNestaVisita || alterouNestaVisita);
+
+    /** O servidor só deixa o médico excluir a própria receita (ReceitaController::excluir). */
+    const podeExcluirReceita =
+        !isMedico || String(data.medico_id || receita?.medico_id) === String(auth.user.medico_id);
+
+    /** Fechar aba: alerta igual à lógica de saída. */
+    const needsWorkflowUnloadGuard = precisaPerguntarAoSair;
 
     const allowLeaveWithoutGuards = () => {
         allowLeaveWithoutGuardsRef.current = true;
@@ -489,10 +538,19 @@ function ReceitaFormInner({
     });
 
     /**
-     * Decide se a saída para `visit` deve parar numa modal (alterações não salvas ou lembrete de
-     * finalizar / renovar). Abre a modal e devolve true quando intercepta.
+     * Decide se a saída para `visit` deve parar numa modal (receita em aberto criada/alterada
+     * nesta visita, ou alterações não salvas). Abre a modal e devolve true quando intercepta.
      */
     const interceptarSaida = (visit) => {
+        if (precisaPerguntarAoSair) {
+            cancelAutoSave();
+            cancelAnnotationAutoSave();
+            workflowExitVisitRef.current = visit;
+            setConfirmandoSaida(null);
+            setShowSairSemFinalizarModal(true);
+            return true;
+        }
+
         const anyUnsaved =
             (!isReadOnly && hasUnsavedChanges) ||
             (annotationsEditable && hasAnnotationUnsavedChanges);
@@ -501,35 +559,6 @@ function ReceitaFormInner({
             cancelAnnotationAutoSave();
             pendingVisitRef.current = visit;
             setShowUnsavedModal(true);
-            return true;
-        }
-
-        if (!isEditing) {
-            return false;
-        }
-
-        const status = data.status ?? receita?.status;
-        if (status === 'cancelada') {
-            return false;
-        }
-
-        const medicoSomenteVisualizacao = isMedico && viewMode;
-
-        if (status === 'aberta' && medicoSomenteVisualizacao) {
-            workflowExitVisitRef.current = visit;
-            setWorkflowExitKind('finalize_and_renew');
-            return true;
-        }
-
-        if (status === 'aberta') {
-            workflowExitVisitRef.current = visit;
-            setWorkflowExitKind('finalize');
-            return true;
-        }
-
-        if (status === 'finalizada' && medicoSomenteVisualizacao) {
-            workflowExitVisitRef.current = visit;
-            setWorkflowExitKind('renew');
             return true;
         }
 
@@ -589,11 +618,7 @@ function ReceitaFormInner({
         annotationsEditable,
         cancelAutoSave,
         cancelAnnotationAutoSave,
-        isEditing,
-        data.status,
-        receita?.status,
-        isMedico,
-        viewMode,
+        precisaPerguntarAoSair,
     ]);
 
     // Browser tab/close
@@ -622,18 +647,82 @@ function ReceitaFormInner({
         needsWorkflowUnloadGuard,
     ]);
 
-    const handleWorkflowExitCancel = () => {
-        setWorkflowExitKind(null);
+    /** Sai para o destino guardado sem passar de novo pelas modais de saída. */
+    const seguirParaDestino = (visit) => {
+        if (!visit) return;
+        allowLeaveWithoutGuards();
+        router.visit(visit.url, { ...visit, onBefore: undefined });
+    };
+
+    const handleSairContinuarEditando = () => {
+        setShowSairSemFinalizarModal(false);
+        setConfirmandoSaida(null);
         workflowExitVisitRef.current = null;
     };
 
-    const handleWorkflowExitConfirm = () => {
-        const visit = workflowExitVisitRef.current;
-        workflowExitVisitRef.current = null;
-        setWorkflowExitKind(null);
-        if (visit) {
-            skipWorkflowExitGuardOnceRef.current = true;
-            router.visit(visit.url, { ...visit, onBefore: undefined });
+    /** Confirmar da opção Finalizar: finaliza direto (sem a modal de finalizar) e segue o destino. */
+    const handleSairFinalizar = () => {
+        setSairSemFinalizarProcessando('finalizar');
+        sairAposFinalizarRef.current = workflowExitVisitRef.current;
+        finalizarReceita({
+            onErro: () => {
+                sairAposFinalizarRef.current = null;
+                setSairSemFinalizarProcessando(null);
+                setConfirmandoSaida(null);
+            },
+        });
+    };
+
+    const handleSairSalvar = async () => {
+        setSairSemFinalizarProcessando('salvar');
+        try {
+            if (!isReadOnly && hasUnsavedChanges) {
+                await saveNow();
+            }
+            if (annotationsEditable && hasAnnotationUnsavedChanges) {
+                await saveAnnotationsNow();
+            }
+            const visit = workflowExitVisitRef.current;
+            workflowExitVisitRef.current = null;
+            setShowSairSemFinalizarModal(false);
+            seguirParaDestino(visit);
+        } catch {
+            setToast({
+                message: 'Não foi possível salvar a receita. Corrija os dados antes de sair.',
+                type: 'error',
+                key: Date.now(),
+            });
+        } finally {
+            setSairSemFinalizarProcessando(null);
+        }
+    };
+
+    const handleSairExcluir = async () => {
+        if (!receitaIdAtual) return;
+        setSairSemFinalizarProcessando('excluir');
+        cancelAutoSave();
+        cancelAnnotationAutoSave();
+        try {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+            const response = await fetch(`/receitas/${receitaIdAtual}/excluir`, {
+                method: 'DELETE',
+                headers: { 'X-CSRF-TOKEN': csrfToken, Accept: 'application/json' },
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(payload.message || 'Não foi possível excluir a receita.');
+            }
+            const visit = workflowExitVisitRef.current;
+            workflowExitVisitRef.current = null;
+            setShowSairSemFinalizarModal(false);
+            // O destino não pode ser a própria receita, que não existe mais.
+            const destinoEhEstaReceita = !!visit?.url && new URL(visit.url, window.location.origin).pathname
+                .startsWith(`/receitas/${receitaIdAtual}`);
+            seguirParaDestino(visit && !destinoEhEstaReceita ? visit : { url: payload.redirect, method: 'get' });
+        } catch (e) {
+            setToast({ message: e.message, type: 'error', key: Date.now() });
+        } finally {
+            setSairSemFinalizarProcessando(null);
         }
     };
 
@@ -736,6 +825,7 @@ function ReceitaFormInner({
             return;
         }
         if (canAutoSave) {
+            setAlterouNestaVisita(true);
             triggerAutoSave();
         }
     }, [data, canAutoSave, triggerAutoSave]);
@@ -751,6 +841,12 @@ function ReceitaFormInner({
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
+        if (params.get('nova') === '1') {
+            params.delete('nova');
+            window.history.replaceState(window.history.state, '', params.toString()
+                ? `${window.location.pathname}?${params.toString()}`
+                : window.location.pathname);
+        }
         if (params.get('duplicada') === '1') {
             setToast({ message: 'Receita duplicada com sucesso!', type: 'success' });
             params.delete('duplicada');
@@ -919,6 +1015,38 @@ function ReceitaFormInner({
         setData('itens', newItens);
     };
 
+    /** Caixa do cabeçalho do grupo: marca/desmarca todas as linhas com produto daquele grupo. */
+    const estadoCaixaGrupo = (grupo) => {
+        const linhas = data.itens.filter((it) => it.grupo === grupo && linhaTemProduto(it));
+        const marcadas = linhas.filter((it) => it.imprimir).length;
+        return {
+            vazio: linhas.length === 0,
+            todas: linhas.length > 0 && marcadas === linhas.length,
+            algumas: marcadas > 0 && marcadas < linhas.length,
+        };
+    };
+
+    const marcarGrupo = (grupo, marcar) => {
+        setData(
+            'itens',
+            data.itens.map((it) => {
+                if (it.grupo !== grupo || !linhaTemProduto(it) || !!it.imprimir === marcar) return it;
+                const novo = { ...it, imprimir: marcar };
+                // Mesma regra do updateItem: ao marcar, recupera a aquisição da linha já salva.
+                if (marcar && !it.ultima_aquisicao) {
+                    const original = receita?.itens?.find(
+                        (i) => i.id === it.id && String(i.produto_id) === String(it.produto_id),
+                    );
+                    if (original && (original.ultima_aquisicao || original.datas_aquisicao?.length > 0)) {
+                        novo.ultima_aquisicao = original.ultima_aquisicao || null;
+                        novo.datas_aquisicao = original.datas_aquisicao || [];
+                    }
+                }
+                return novo;
+            }),
+        );
+    };
+
     const calcularSubtotalItem = (item) => {
         return item.quantidade * item.valor_unitario;
     };
@@ -977,12 +1105,29 @@ function ReceitaFormInner({
         }
     };
 
-    const finalizarReceita = () => {
+    /** Finalizou a partir da modal de saída: continua para onde a pessoa ia. */
+    const seguirAposFinalizar = () => {
+        const visit = sairAposFinalizarRef.current;
+        sairAposFinalizarRef.current = null;
+        if (!visit) return;
+        workflowExitVisitRef.current = null;
+        setShowSairSemFinalizarModal(false);
+        setSairSemFinalizarProcessando(null);
+        seguirParaDestino(visit);
+    };
+
+    const fecharFinalizarModal = () => {
+        sairAposFinalizarRef.current = null;
+        setShowFinalizarModal(false);
+    };
+
+    const finalizarReceita = ({ onErro } = {}) => {
         const receitaId = currentReceitaId || receita?.id;
         if (!receitaId) return;
 
         const finalizarErrorHandler = (errors) => {
             markUnsaved();
+            onErro?.();
             setToast({
                 message:
                     firstInertiaErrorMessage(errors) ||
@@ -1004,6 +1149,7 @@ function ReceitaFormInner({
                         setData('status', 'finalizada');
                         setViewMode(true);
                         setToast({ message: 'Receita finalizada com sucesso!', type: 'success' });
+                        seguirAposFinalizar();
                     },
                     onError: finalizarErrorHandler,
                 }
@@ -1023,6 +1169,7 @@ function ReceitaFormInner({
                 setData('status', 'finalizada');
                 setViewMode(true);
                 setToast({ message: 'Receita finalizada com sucesso!', type: 'success' });
+                seguirAposFinalizar();
             },
             onError: finalizarErrorHandler,
         });
@@ -1303,8 +1450,8 @@ function ReceitaFormInner({
                     </div>
                 )}
                 <div className="mb-6">
-                    <ReceitasIndexBackLink className="text-emerald-600 hover:text-emerald-700 flex items-center gap-1 text-sm">
-                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <ReceitasIndexBackLink className="text-emerald-600 hover:text-emerald-700 inline-flex items-center gap-1 text-lg font-semibold">
+                        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                         </svg>
                         Voltar para Receitas do Paciente
@@ -1373,6 +1520,29 @@ function ReceitaFormInner({
                         <div className="flex flex-col gap-2 w-full lg:w-auto lg:justify-end">
                             {/* Mobile: ações principais + "Mais ações" */}
                             <div className="flex flex-col gap-2 lg:hidden w-full">
+                                {showFinalizarButton && (
+                                    <Tippy
+                                        content={finalizarTippyContent}
+                                        disabled={podeFinalizar}
+                                        placement="top"
+                                        theme="light-border"
+                                        {...tippyAquisicaoProps}
+                                    >
+                                        <span className="w-full inline-flex">
+                                            <button
+                                                type="button"
+                                                onClick={handleAbrirFinalizar}
+                                                disabled={!podeFinalizar}
+                                                className="min-h-[44px] flex w-full justify-center items-center gap-2 px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 text-sm"
+                                            >
+                                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                </svg>
+                                                Finalizar
+                                            </button>
+                                        </span>
+                                    </Tippy>
+                                )}
                                 {showEditarReceitaButton && (
                                     <button
                                         type="button"
@@ -1458,29 +1628,6 @@ function ReceitaFormInner({
                                         </span>
                                     </Tippy>
                                 )}
-                                {showFinalizarButton && (
-                                    <Tippy
-                                        content={finalizarTippyContent}
-                                        disabled={podeFinalizar}
-                                        placement="top"
-                                        theme="light-border"
-                                        {...tippyAquisicaoProps}
-                                    >
-                                        <span className="w-full inline-flex">
-                                            <button
-                                                type="button"
-                                                onClick={handleAbrirFinalizar}
-                                                disabled={!podeFinalizar}
-                                                className="min-h-[44px] flex w-full justify-center items-center gap-2 px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 text-sm"
-                                            >
-                                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                                </svg>
-                                                Finalizar
-                                            </button>
-                                        </span>
-                                    </Tippy>
-                                )}
                                 {isEditing && canOpenAssistenteReceita && (
                                     <Link
                                         href={`/assistente-receita?paciente_id=${pacienteIdParaAssistente}`}
@@ -1490,6 +1637,17 @@ function ReceitaFormInner({
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
                                         </svg>
                                         Assistente de Receita
+                                    </Link>
+                                )}
+                                {isEditing && canOpenAssistenteReceita && (
+                                    <Link
+                                        href={`/receitas/create?paciente_id=${pacienteIdParaAssistente}`}
+                                        className="min-h-[44px] flex w-full justify-center items-center gap-2 px-3 py-2 bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors text-sm font-medium"
+                                    >
+                                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                        </svg>
+                                        Receita sem Assistente
                                     </Link>
                                 )}
                                 {isEditing && (!isReceitaCancelada || canCancel) && (
@@ -1535,8 +1693,33 @@ function ReceitaFormInner({
                                 )}
                             </div>
 
-                            {/* Desktop: todas as ações em linha */}
-                            <div className="hidden lg:flex lg:flex-row lg:flex-wrap gap-2 lg:justify-end">
+                            {/* Desktop: Finalizar | ações desta receita | criar nova (empilhado) | duplicar/cancelar (empilhado) */}
+                            <div className="hidden lg:flex lg:flex-row lg:flex-wrap lg:items-start gap-2 lg:justify-end">
+                                {showFinalizarButton && (
+                                    <Tippy
+                                        content={finalizarTippyContent}
+                                        disabled={podeFinalizar}
+                                        placement="top"
+                                        theme="light-border"
+                                        {...tippyAquisicaoProps}
+                                    >
+                                        <span className="inline-flex">
+                                            <button
+                                                type="button"
+                                                onClick={handleAbrirFinalizar}
+                                                disabled={!podeFinalizar}
+                                                className="flex sm:w-auto justify-center items-center gap-2 px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 text-sm"
+                                            >
+                                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                </svg>
+                                                Finalizar
+                                            </button>
+                                        </span>
+                                    </Tippy>
+                                )}
+                                {showFinalizarButton && <div className="self-stretch w-px bg-gray-200 mx-1" aria-hidden="true" />}
+
                                 {isEditing && viewMode && receita.status === 'finalizada' && (
                                     <a
                                         href={`/receitas/${receita.id}/pdf`}
@@ -1626,44 +1809,31 @@ function ReceitaFormInner({
                                     </Tippy>
                                 )}
 
-                                {showFinalizarButton && (
-                                    <Tippy
-                                        content={finalizarTippyContent}
-                                        disabled={podeFinalizar}
-                                        placement="top"
-                                        theme="light-border"
-                                        {...tippyAquisicaoProps}
-                                    >
-                                        <span className="inline-flex">
-                                            <button
-                                                type="button"
-                                                onClick={handleAbrirFinalizar}
-                                                disabled={!podeFinalizar}
-                                                className="flex sm:w-auto justify-center items-center gap-2 px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 text-sm"
-                                            >
-                                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                                </svg>
-                                                Finalizar
-                                            </button>
-                                        </span>
-                                    </Tippy>
-                                )}
-
                                 {isEditing && canOpenAssistenteReceita && (
-                                    <Link
-                                        href={`/assistente-receita?paciente_id=${pacienteIdParaAssistente}`}
-                                        className="flex sm:w-auto justify-center items-center gap-2 px-3 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors text-sm font-medium"
-                                    >
-                                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                                        </svg>
-                                        Assistente de Receita
-                                    </Link>
+                                    <div className="flex flex-col gap-2">
+                                        <Link
+                                            href={`/assistente-receita?paciente_id=${pacienteIdParaAssistente}`}
+                                            className="flex w-full justify-center items-center gap-2 px-3 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors text-sm font-medium"
+                                        >
+                                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                                            </svg>
+                                            Assistente de Receita
+                                        </Link>
+                                        <Link
+                                            href={`/receitas/create?paciente_id=${pacienteIdParaAssistente}`}
+                                            className="flex w-full justify-center items-center gap-2 px-3 py-2 bg-green-700 text-white rounded-lg hover:bg-green-800 transition-colors text-sm font-medium"
+                                        >
+                                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                            </svg>
+                                            Receita sem Assistente
+                                        </Link>
+                                    </div>
                                 )}
 
-                                {isEditing && (
-                                    <>
+                                {isEditing && (!isReceitaCancelada || canCancel) && (
+                                    <div className="flex flex-col gap-2">
                                         {!isReceitaCancelada && (
                                             <Tippy
                                                 content={duplicarTippy}
@@ -1675,7 +1845,7 @@ function ReceitaFormInner({
                                                     type="button"
                                                     onClick={openDuplicarModal}
                                                     aria-disabled={!canDuplicar}
-                                                    className={`flex sm:w-auto justify-center items-center gap-2 px-3 py-2 bg-amber-600 text-white rounded-lg transition-colors text-sm ${
+                                                    className={`flex w-full justify-center items-center gap-2 px-3 py-2 bg-amber-600 text-white rounded-lg transition-colors text-sm ${
                                                         canDuplicar ? 'hover:bg-amber-700' : 'opacity-50 cursor-not-allowed'
                                                     }`}
                                                 >
@@ -1691,7 +1861,7 @@ function ReceitaFormInner({
                                                 type="button"
                                                 onClick={abrirCancelarReceita}
                                                 disabled={checkingCancelar}
-                                                className="flex sm:w-auto justify-center items-center gap-2 px-3 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors text-sm disabled:opacity-60"
+                                                className="flex w-full justify-center items-center gap-2 px-3 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors text-sm disabled:opacity-60"
                                             >
                                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -1699,7 +1869,7 @@ function ReceitaFormInner({
                                                 {checkingCancelar ? 'Verificando…' : 'Cancelar Receita'}
                                             </button>
                                         )}
-                                    </>
+                                    </div>
                                 )}
                             </div>
                         </div>
@@ -2001,7 +2171,13 @@ function ReceitaFormInner({
                                     <>
                                     {/* Cabeçalhos da tabela (desktop) */}
                                     <div className="hidden lg:flex items-center gap-2 py-1.5 px-2 border-b border-gray-200 mb-0.5">
-                                        <div className="w-4 flex-shrink-0"></div>
+                                        <div className="w-4 flex-shrink-0 flex">
+                                            <CaixaGrupo
+                                                estado={estadoCaixaGrupo('recomendado')}
+                                                disabled={isReadOnly}
+                                                onChange={(marcar) => marcarGrupo('recomendado', marcar)}
+                                            />
+                                        </div>
                                         <div className="flex-[3] min-w-0">
                                             <span className="text-xs font-semibold text-gray-600 uppercase">Produto</span>
                                         </div>
@@ -2095,7 +2271,13 @@ function ReceitaFormInner({
                                     </div>
                                     {/* Cabeçalhos da tabela (desktop) */}
                                     <div className="hidden lg:flex items-center gap-2 py-2 px-2 border-b border-gray-200 mb-1">
-                                        <div className="w-4 flex-shrink-0"></div>
+                                        <div className="w-4 flex-shrink-0 flex">
+                                            <CaixaGrupo
+                                                estado={estadoCaixaGrupo('opcional')}
+                                                disabled={isReadOnly}
+                                                onChange={(marcar) => marcarGrupo('opcional', marcar)}
+                                            />
+                                        </div>
                                         <div className="flex-[3] min-w-0">
                                             <span className="text-xs font-semibold text-gray-600 uppercase">Produto</span>
                                         </div>
@@ -2472,7 +2654,7 @@ function ReceitaFormInner({
                             {/* Backdrop */}
                             <div 
                                 className="fixed inset-0 bg-black/50 transition-opacity"
-                                onClick={() => setShowFinalizarModal(false)}
+                                onClick={fecharFinalizarModal}
                             />
                             
                             {/* Modal */}
@@ -2493,14 +2675,14 @@ function ReceitaFormInner({
                                 <div className="flex justify-end gap-3">
                                     <button
                                         type="button"
-                                        onClick={() => setShowFinalizarModal(false)}
+                                        onClick={fecharFinalizarModal}
                                         className="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
                                     >
                                         Cancelar
                                     </button>
                                     <button
                                         type="button"
-                                        onClick={finalizarReceita}
+                                        onClick={() => finalizarReceita()}
                                         className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2"
                                     >
                                         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -2676,56 +2858,165 @@ function ReceitaFormInner({
                 onSave={handleUnsavedSave}
                 saving={savingBeforeLeave}
             />
-            {workflowExitKind && (
+            {showSairSemFinalizarModal && (
                 <div className="fixed inset-0 z-[65] flex items-center justify-center overflow-y-auto p-4">
                     <button
                         type="button"
                         aria-label="Fechar"
-                        className="fixed inset-0 z-[66] bg-black/50 transition-opacity cursor-default border-0 p-0"
-                        onClick={handleWorkflowExitCancel}
+                        className="fixed inset-0 z-[66] bg-gray-900/50 backdrop-blur-[1px] cursor-default border-0 p-0"
+                        onClick={handleSairContinuarEditando}
+                        disabled={!!sairSemFinalizarProcessando}
                     />
-                    <div className="relative z-[67] w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-                        <div className="flex items-center gap-3 mb-4">
-                            <div className="flex-shrink-0 w-10 h-10 bg-amber-100 rounded-full flex items-center justify-center">
+                    <div className="relative z-[67] w-full max-w-md rounded-2xl bg-white shadow-2xl ring-1 ring-black/5">
+                        <div className="flex items-start gap-3 px-6 pt-6 pb-4">
+                            <div className="flex-shrink-0 w-10 h-10 bg-amber-50 ring-1 ring-amber-200 rounded-full flex items-center justify-center">
                                 <svg className="w-5 h-5 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                                 </svg>
                             </div>
-                            <h3 className="text-lg font-semibold text-gray-900">
-                                {workflowExitKind === 'renew'
-                                    ? 'Sair sem nova receita?'
-                                    : 'Sair sem finalizar receita?'}
-                            </h3>
-                        </div>
-                        {(workflowExitKind === 'finalize' || workflowExitKind === 'finalize_and_renew') && (
-                            <p
-                                className={`text-gray-600 ${workflowExitKind === 'finalize' ? 'mb-6' : 'mb-4'}`}
-                            >
-                                Deseja sair sem finalizar receita? Para registrar a receita, é necessário clicar em{' '}
-                                <strong>Finalizar</strong> — ao sair da tela sem finalizar, a receita não será enviada.
-                            </p>
-                        )}
-                        {(workflowExitKind === 'renew' || workflowExitKind === 'finalize_and_renew') && (
-                            <p className="text-gray-600 mb-6">
-                                Deseja sair da página sem receitar nova receita? O call center não será acionado para revenda até
-                                que seja emitida uma receita nova (por exemplo duplicando ou criando outra), mesmo que seja igual
-                                à anterior.
-                            </p>
-                        )}
-                        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
+                            <div className="min-w-0 flex-1">
+                                <h3 className="text-base font-semibold text-gray-900">Você ainda não finalizou a receita</h3>
+                                <p className="text-sm text-gray-500 mt-0.5">O que deseja fazer antes de sair?</p>
+                            </div>
                             <button
                                 type="button"
-                                onClick={handleWorkflowExitCancel}
-                                className="px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
+                                onClick={handleSairContinuarEditando}
+                                disabled={!!sairSemFinalizarProcessando}
+                                aria-label="Fechar e continuar editando"
+                                className="-mr-2 -mt-1 p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg disabled:opacity-50"
                             >
-                                Permanecer
+                                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                                </svg>
                             </button>
+                        </div>
+
+                        <div className="px-6 space-y-2">
+                            {/* Finalizar */}
+                            {confirmandoSaida === 'finalizar' ? (
+                                <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4">
+                                    <p className="text-sm font-semibold text-emerald-900">Finalizar e enviar esta receita?</p>
+                                    <p className="text-sm text-emerald-800 mt-1">
+                                        Ela vai para o Call Center e os produtos não poderão mais ser alterados.
+                                    </p>
+                                    <div className="flex justify-end gap-2 mt-3">
+                                        <button
+                                            type="button"
+                                            onClick={() => setConfirmandoSaida(null)}
+                                            disabled={!!sairSemFinalizarProcessando}
+                                            className="px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-60"
+                                        >
+                                            Voltar
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={handleSairFinalizar}
+                                            disabled={!!sairSemFinalizarProcessando}
+                                            className="px-3 py-1.5 text-sm font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-60"
+                                        >
+                                            {sairSemFinalizarProcessando === 'finalizar' ? 'Finalizando…' : 'Confirmar'}
+                                        </button>
+                                    </div>
+                                </div>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={() => setConfirmandoSaida('finalizar')}
+                                    disabled={!!sairSemFinalizarProcessando || !!confirmandoSaida || !podeFinalizar}
+                                    className="group w-full flex items-center gap-3 rounded-xl border border-gray-200 p-3 text-left hover:border-emerald-300 hover:bg-emerald-50/60 transition-colors disabled:opacity-50 disabled:hover:bg-white disabled:hover:border-gray-200 disabled:cursor-not-allowed"
+                                >
+                                    <span className="flex-shrink-0 w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center">
+                                        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                                        </svg>
+                                    </span>
+                                    <span className="min-w-0">
+                                        <span className="block text-sm font-semibold text-gray-900">Finalizar Receita</span>
+                                        <span className="block text-xs text-gray-500">
+                                            {temPendenciaLegado
+                                                ? 'Substitua os produtos descontinuados para poder finalizar.'
+                                                : 'Envia ao Call Center e encerra a prescrição.'}
+                                        </span>
+                                    </span>
+                                </button>
+                            )}
+
+                            {/* Salvar e sair */}
                             <button
                                 type="button"
-                                onClick={handleWorkflowExitConfirm}
-                                className="px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition-colors"
+                                onClick={handleSairSalvar}
+                                disabled={!!sairSemFinalizarProcessando || !!confirmandoSaida}
+                                className="w-full flex items-center gap-3 rounded-xl border border-gray-200 p-3 text-left hover:border-gray-300 hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
-                                Sair mesmo assim
+                                <span className="flex-shrink-0 w-9 h-9 rounded-lg bg-gray-100 text-gray-700 flex items-center justify-center">
+                                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 5a2 2 0 012-2h7.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V19a2 2 0 01-2 2H7a2 2 0 01-2-2V5z" />
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 3v5h7V3M8 21v-6h8v6" />
+                                    </svg>
+                                </span>
+                                <span className="min-w-0">
+                                    <span className="block text-sm font-semibold text-gray-900">
+                                        {sairSemFinalizarProcessando === 'salvar' ? 'Salvando…' : 'Salvar e Sair Sem Finalizar'}
+                                    </span>
+                                    <span className="block text-xs text-gray-500">Fica em aberto para terminar depois, em qualquer dia.</span>
+                                </span>
+                            </button>
+
+                            {/* Excluir */}
+                            {podeExcluirReceita &&
+                                (confirmandoSaida === 'excluir' ? (
+                                    <div className="rounded-xl border border-red-300 bg-red-50 p-4">
+                                        <p className="text-sm font-semibold text-red-900">Deseja excluir esta receita?</p>
+                                        <p className="text-sm text-red-800 mt-1">
+                                            A receita e todos os seus produtos serão excluídos permanentemente. Esta ação não poderá ser desfeita.
+                                        </p>
+                                        <div className="flex justify-end gap-2 mt-3">
+                                            <button
+                                                type="button"
+                                                onClick={() => setConfirmandoSaida(null)}
+                                                disabled={!!sairSemFinalizarProcessando}
+                                                className="px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-60"
+                                            >
+                                                Voltar
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={handleSairExcluir}
+                                                disabled={!!sairSemFinalizarProcessando}
+                                                className="px-3 py-1.5 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-60"
+                                            >
+                                                {sairSemFinalizarProcessando === 'excluir' ? 'Excluindo…' : 'Confirmar'}
+                                            </button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={() => setConfirmandoSaida('excluir')}
+                                        disabled={!!sairSemFinalizarProcessando || !!confirmandoSaida}
+                                        className="w-full flex items-center gap-3 rounded-xl border border-gray-200 p-3 text-left hover:border-red-200 hover:bg-red-50/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                    >
+                                        <span className="flex-shrink-0 w-9 h-9 rounded-lg bg-red-50 text-red-600 flex items-center justify-center">
+                                            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                            </svg>
+                                        </span>
+                                        <span className="min-w-0">
+                                            <span className="block text-sm font-semibold text-red-700">Excluir Receita</span>
+                                            <span className="block text-xs text-gray-500">Exclui esta receita (ex.: paciente incorreto ou desistência).</span>
+                                        </span>
+                                    </button>
+                                ))}
+                        </div>
+
+                        <div className="mt-4 px-6 py-4 border-t border-gray-100 bg-gray-50/70 rounded-b-2xl flex justify-end">
+                            <button
+                                type="button"
+                                onClick={handleSairContinuarEditando}
+                                disabled={!!sairSemFinalizarProcessando}
+                                className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-60"
+                            >
+                                Continuar Editando
                             </button>
                         </div>
                     </div>

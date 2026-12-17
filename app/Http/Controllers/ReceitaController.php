@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Jobs\CriarNegociacaoRdStationJob;
 use App\Jobs\CriarPedidoTinyJob;
+use App\Models\AcompanhamentoCallcenter;
 use App\Models\AtendimentoCallcenter;
 use App\Models\Medico;
 use App\Models\Paciente;
@@ -20,6 +21,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -115,10 +117,15 @@ class ReceitaController extends Controller
         ]);
     }
 
-    public function create(Request $request): Response
+    public function create(Request $request): Response|RedirectResponse
     {
         $user = $request->user();
         $paciente = null;
+
+        // Receita nasce dentro do paciente (Pacientes › paciente › Receita sem Assistente).
+        if (! $request->paciente_id) {
+            return redirect()->route('pacientes.index');
+        }
 
         if ($request->paciente_id) {
             $paciente = Paciente::with([
@@ -699,6 +706,55 @@ class ReceitaController extends Controller
 
         return redirect()->route('receitas.index')
             ->with('success', 'Receita cancelada com sucesso!');
+    }
+
+    /**
+     * "Excluir Receita" da modal de saída: exclui permanentemente uma receita aberta que nunca foi ao
+     * oList/RD (paciente errado, paciente desistiu). Finalizada continua só podendo ser cancelada.
+     */
+    public function excluir(Request $request, Receita $receita): JsonResponse
+    {
+        $user = $request->user();
+        if ($user->isCallcenter()) {
+            abort(403, 'Acesso não autorizado.');
+        }
+
+        $receita->load('paciente');
+        if (! $user->canAccessPaciente($receita->paciente)) {
+            abort(403, 'Acesso não autorizado.');
+        }
+        if ($user->isMedico() && (int) $receita->medico_id !== (int) $user->medico_id) {
+            abort(403, 'Só o médico da receita pode excluí-la.');
+        }
+
+        if ($receita->status !== 'aberta' || $receita->tiny_pedido_id || $receita->rd_deal_id) {
+            return response()->json([
+                'message' => 'Só é possível excluir receita em aberto que ainda não foi enviada. Use Cancelar.',
+            ], 422);
+        }
+
+        $pacienteId = $receita->paciente_id;
+
+        DB::transaction(function () use ($receita) {
+            $atendimentoIds = AtendimentoCallcenter::where('receita_id', $receita->id)->pluck('id');
+            AcompanhamentoCallcenter::whereIn('atendimento_id', $atendimentoIds)->delete();
+            AtendimentoCallcenter::whereIn('id', $atendimentoIds)->delete();
+            ReceitaItem::where('receita_id', $receita->id)->delete();
+            Receita::where('receita_origem_id', $receita->id)->update(['receita_origem_id' => null]);
+            $receita->delete();
+        });
+
+        Log::info('Receita aberta excluída pela modal de saída.', [
+            'receita_id' => $receita->id,
+            'numero' => $receita->numero,
+            'paciente_id' => $pacienteId,
+            'user_id' => $user->id,
+        ]);
+
+        return response()->json([
+            'ok' => true,
+            'redirect' => route('receitas.index', ['paciente_id' => $pacienteId]),
+        ]);
     }
 
     /**

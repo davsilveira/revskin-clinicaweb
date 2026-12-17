@@ -435,6 +435,24 @@ export default function AssistenteReceitaIndex({
 
     // Opções normalizadas
     const tipoPeleOpcoes = normalizeOptions(tipoPeleOptions, ['Seca', 'Normal', 'Mista Ressecada', 'Mista', 'Oleosa']);
+
+    /**
+     * Texto exibido de cada tipo de pele (referência do formulário da clínica). A chave continua a
+     * interna ("Mista" = PM na Karnaugh e nas regras condicionais); só o rótulo e a descrição mudam.
+     */
+    const tipoPeleTextos = {
+        Seca: { rotulo: 'Seca', descricao: 'Meu rosto é sempre seco, em qualquer época do ano.' },
+        Normal: { rotulo: 'Normal', descricao: 'Minha pele se mantém equilibrada: não fica oleosa nem ressecada.' },
+        'Mista Ressecada': {
+            rotulo: 'Mista Ressecada',
+            descricao: 'No inverno testa e nariz ficam oleosos, mas as bochechas ressecam.',
+        },
+        Mista: {
+            rotulo: 'Mista Clássica',
+            descricao: 'Durante o ano todo, minha testa e nariz são oleosos, mas as bochechas não.',
+        },
+        Oleosa: { rotulo: 'Oleosa', descricao: 'O rosto inteiro (inclusive as bochechas) fica oleoso em todas as estações.' },
+    };
     const intensidadeOpcoes = normalizeOptions(intensidadeOptions, intensidadeLabelsDefault);
     const fototipoOpcoes = normalizeOptions(fototipoOptions, ['1', '1.5', '2', '2.5', '3', '3.5', '4', '4.5']);
 
@@ -1091,21 +1109,34 @@ export default function AssistenteReceitaIndex({
                                 <label className="block text-sm font-medium text-gray-700 mb-3">
                                     Tipo de Pele
                                 </label>
-                                <div className="flex flex-wrap gap-2">
-                                    {tipoPeleOpcoes.map((option) => (
-                                        <button
-                                            key={option}
-                                            type="button"
-                                            onClick={() => updateCondicao('tipo_pele', option)}
-                                            className={`py-2 px-4 rounded-lg border text-sm font-medium transition-all cursor-pointer ${
-                                                condicoes.tipo_pele === option
-                                                    ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
-                                                    : 'border-gray-200 hover:border-gray-300 text-gray-600'
-                                            }`}
-                                        >
-                                            {option}
-                                        </button>
-                                    ))}
+                                <div className="flex flex-col gap-2">
+                                    {tipoPeleOpcoes.map((option) => {
+                                        const texto = tipoPeleTextos[option] || { rotulo: option, descricao: '' };
+                                        const selecionado = condicoes.tipo_pele === option;
+                                        return (
+                                            <button
+                                                key={option}
+                                                type="button"
+                                                onClick={() => updateCondicao('tipo_pele', option)}
+                                                aria-pressed={selecionado}
+                                                className={`w-full text-left py-2.5 px-4 rounded-lg border text-sm transition-all cursor-pointer ${
+                                                    selecionado
+                                                        ? 'border-emerald-500 bg-emerald-50'
+                                                        : 'border-gray-200 hover:border-gray-300'
+                                                }`}
+                                            >
+                                                <span className={`font-semibold ${selecionado ? 'text-emerald-700' : 'text-gray-800'}`}>
+                                                    {texto.rotulo}
+                                                </span>
+                                                {texto.descricao && (
+                                                    <span className={selecionado ? 'text-emerald-700' : 'text-gray-500'}>
+                                                        {' – '}
+                                                        {texto.descricao}
+                                                    </span>
+                                                )}
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                             </div>
 

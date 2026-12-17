@@ -102,6 +102,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/receitas/{receita}/edit', [ReceitaController::class, 'edit'])->name('receitas.edit');
         Route::put('/receitas/{receita}', [ReceitaController::class, 'update'])->name('receitas.update');
         Route::delete('/receitas/{receita}', [ReceitaController::class, 'destroy'])->name('receitas.destroy');
+        Route::delete('/receitas/{receita}/excluir', [ReceitaController::class, 'excluir'])->name('receitas.excluir');
         Route::post('/receitas/{receita}/cancelar-e-duplicar', [ReceitaController::class, 'cancelarEDuplicar'])->name('receitas.cancelar-e-duplicar');
         Route::get('/api/receitas/{receita}/pode-cancelar', [ReceitaController::class, 'podeCancelar'])->name('receitas.pode-cancelar');
         Route::post('/api/receitas/autosave', [ReceitaController::class, 'autosave'])->name('receitas.autosave');

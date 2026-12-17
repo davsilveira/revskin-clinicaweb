@@ -191,7 +191,8 @@ export default function DashboardLayout({ children, title }) {
                             {showLabels && <span className="font-medium">Pacientes</span>}
                         </Link>
 
-                        {(isAdmin || isMedico || isCallcenter) && (
+                        {/* Médico chega às receitas pelo paciente (Pacientes › paciente); call center e admin mantêm a lista geral. */}
+                        {(isAdmin || isCallcenter) && (
                             <Link
                                 href="/receitas"
                                 className={`flex items-center ${showLabels ? 'gap-3 px-4' : 'justify-center px-2'} py-3 rounded-lg transition-colors ${

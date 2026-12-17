@@ -282,8 +282,9 @@ class AssistenteReceitaController extends Controller
             session()->flash('caso_clinico_debug', $codigoKarnaugh);
         }
 
-        // Retornar redirect Inertia para permitir uso correto do router.post no frontend
-        return redirect()->route('receitas.edit', $receita);
+        // Retornar redirect Inertia para permitir uso correto do router.post no frontend.
+        // ?nova=1: a receita nasceu agora; sair sem finalizar pergunta o que fazer com ela.
+        return redirect()->to(route('receitas.edit', $receita).'?nova=1');
     }
 
     /**
@@ -508,7 +509,7 @@ class AssistenteReceitaController extends Controller
 
         return response()->json([
             'receita_id' => $receita->id,
-            'redirect' => route('receitas.edit', $receita),
+            'redirect' => route('receitas.edit', $receita).'?nova=1',
         ]);
     }
 

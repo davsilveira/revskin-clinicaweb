@@ -10,6 +10,7 @@ import { documentoPaciente } from '@/utils/documentoPaciente';
 import { nomeExibicaoSemTitulo } from '@/utils/nomeExibicao';
 import { sequenciaNumeroReceita } from '@/utils/receitaNumero';
 import PacientesIndexBackLink from '@/Components/PacientesIndexBackLink';
+import { Balao, IconePdf } from '@/Components/IconeComBalao';
 import { persistReceitasIndexQueryFromLocation } from '@/utils/receitasListNavigation';
 
 function buildReceitasIndexParams(term, st, pacId) {
@@ -177,19 +178,18 @@ export default function ReceitasIndex({
                                 </svg>
                                 Assistente de Receita
                             </Link>
-                            <Link
-                                href={
-                                    pacienteFiltrado
-                                        ? `/receitas/create?paciente_id=${pacienteFiltrado.id}`
-                                        : '/receitas/create'
-                                }
-                                className="w-full sm:w-auto justify-center min-h-[44px] px-4 py-2 bg-emerald-600 text-white font-medium rounded-lg hover:bg-emerald-700 transition-colors flex items-center gap-2"
-                            >
-                                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                </svg>
-                                Receita sem Assistente
-                            </Link>
+                            {/* Receita sem Assistente nasce dentro do paciente (Pacientes › paciente). */}
+                            {pacienteFiltrado && (
+                                <Link
+                                    href={`/receitas/create?paciente_id=${pacienteFiltrado.id}`}
+                                    className="w-full sm:w-auto justify-center min-h-[44px] px-4 py-2 bg-green-700 text-white font-medium rounded-lg hover:bg-green-800 transition-colors flex items-center gap-2"
+                                >
+                                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                    </svg>
+                                    Receita sem Assistente
+                                </Link>
+                            )}
                         </>
                     }
                 />
@@ -394,36 +394,37 @@ export default function ReceitasIndex({
                                                             <Link
                                                                 href={`/receitas/${receita.id}`}
                                                                 onClick={() => persistReceitasIndexQueryFromLocation()}
-                                                                className="inline-flex p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                                                                aria-label={isMedico ? 'Visualizar receita' : 'Ver receita'}
+                                                                className="group relative inline-flex p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                                                                aria-label="Visualizar Receita"
                                                             >
                                                                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                                                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                                                                 </svg>
+                                                                <Balao>Visualizar Receita</Balao>
                                                             </Link>
                                                             {receita.status === 'finalizada' ? (
                                                                 <a
                                                                     href={`/receitas/${receita.id}/pdf`}
                                                                     target="_blank"
                                                                     rel="noopener noreferrer"
-                                                                    className="inline-flex p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                                                                    aria-label="Download PDF"
+                                                                    className="group relative inline-flex p-1 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                                                    aria-label="Imprimir PDF"
                                                                 >
-                                                                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                                                                    </svg>
+                                                                    <IconePdf className="w-7 h-7" />
+                                                                    <Balao>Imprimir PDF</Balao>
                                                                 </a>
                                                             ) : !isMedico ? (
                                                                 <Link
                                                                     href={`/receitas/${receita.id}/edit`}
                                                                     onClick={() => persistReceitasIndexQueryFromLocation()}
-                                                                    className="inline-flex p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
-                                                                    aria-label="Editar receita"
+                                                                    className="group relative inline-flex p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                                                                    aria-label="Editar Receita"
                                                                 >
                                                                     <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                                                                     </svg>
+                                                                    <Balao>Editar Receita</Balao>
                                                                 </Link>
                                                             ) : null}
                                                         </div>
@@ -500,7 +501,7 @@ export default function ReceitasIndex({
                                                         href={`/receitas/${receita.id}`}
                                                         onClick={() => persistReceitasIndexQueryFromLocation()}
                                                         className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg"
-                                                        aria-label={isMedico ? 'Visualizar receita' : 'Ver receita'}
+                                                        aria-label="Visualizar Receita"
                                                     >
                                                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -512,12 +513,10 @@ export default function ReceitasIndex({
                                                             href={`/receitas/${receita.id}/pdf`}
                                                             target="_blank"
                                                             rel="noopener noreferrer"
-                                                            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg"
-                                                            aria-label="Download PDF"
+                                                            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg"
+                                                            aria-label="Imprimir PDF"
                                                         >
-                                                            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                                                            </svg>
+                                                            <IconePdf className="w-7 h-7" />
                                                         </a>
                                                     ) : !isMedico ? (
                                                         <Link

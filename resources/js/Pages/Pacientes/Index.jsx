@@ -268,14 +268,14 @@ export default function PacientesIndex({ pacientes, medicos = [], tiposTelefone 
                                                                     type="button"
                                                                     onClick={() => openEditDrawer(paciente)}
                                                                     className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
-                                                                    aria-label="Editar"
+                                                                    aria-label="Cadastro"
                                                                 >
                                                                     <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                                                                     </svg>
                                                                 </button>
                                                                 <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-1 bg-gray-900 text-white text-xs rounded opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-150 pointer-events-none whitespace-nowrap z-10">
-                                                                    Editar
+                                                                    Cadastro
                                                                 </span>
                                                             </span>
                                                             )}
@@ -352,7 +352,7 @@ export default function PacientesIndex({ pacientes, medicos = [], tiposTelefone 
                                                         type="button"
                                                         onClick={() => openEditDrawer(paciente)}
                                                         className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg"
-                                                        aria-label="Editar"
+                                                        aria-label="Cadastro"
                                                     >
                                                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
